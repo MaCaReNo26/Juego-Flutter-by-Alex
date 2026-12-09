@@ -97,7 +97,7 @@ Se recomienda utilizar un teléfono real para comprobar el funcionamiento del ac
 **1. Clonar el repositorio**
 
 ```bash
-git clone <URL_DEL_REPOSITORIO>
+git clone https://github.com/MaCaReNo26/Juego-Flutter-by-Alex.git
 cd flutter_gravity_ball
 ```
 
