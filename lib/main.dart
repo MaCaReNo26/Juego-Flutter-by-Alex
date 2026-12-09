@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -15,7 +16,24 @@ Future<void> main() async {
   runApp(const GravityApp());
 }
 
-// 1. En GravityApp -> cambia el ThemeData por este:
+/// Generador ligero de efectos de sonido arcade en memoria (WAV).
+class ArcadeSoundBank {
+  bool muted = false;
+
+  void _play(SystemSoundType type) {
+    if (muted) return;
+    SystemSound.play(type);
+  }
+
+  void playPickup() => _play(SystemSoundType.click);
+  void playStar() => _play(SystemSoundType.click);
+  void playShield() => _play(SystemSoundType.click);
+  void playHit() => _play(SystemSoundType.alert);
+  void playWin() => _play(SystemSoundType.click);
+
+  void dispose() {}
+}
+
 class GravityApp extends StatelessWidget {
   const GravityApp({super.key});
   @override
@@ -48,6 +66,7 @@ class GamePage extends StatefulWidget {
 class _GamePageState extends State<GamePage>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final game = GravityGame();
+  final soundBank = ArcadeSoundBank();
   late final Ticker ticker;
 
   StreamSubscription<AccelerometerEvent>? accelSub;
@@ -104,7 +123,8 @@ class _GamePageState extends State<GamePage>
   }
 
   Future<void> _loadAvatars() async {
-    playerAvatar = await _decodeAssetImage('assets/images/player.png', size: 128);
+    playerAvatar =
+        await _decodeAssetImage('assets/images/player.png', size: 128);
     enemyAvatar = await _decodeAssetImage('assets/images/enemy.png', size: 128);
     backgroundImage = await _decodeAssetImage('assets/images/background.png');
     if (mounted) setState(() {});
@@ -126,9 +146,7 @@ class _GamePageState extends State<GamePage>
   }
 
   void listenSensors() {
-    accelSub =
-        accelerometerEventStream(samplingPeriod: SensorInterval.gameInterval)
-            .listen((e) {
+    accelSub = accelerometerEvents.listen((e) {
       if (!manual) {
         rawAccel = Offset(-e.x, e.y);
         tilt = rawAccel - calibrationOffset;
@@ -145,13 +163,13 @@ class _GamePageState extends State<GamePage>
       }
     });
 
-    gyroSub = gyroscopeEventStream(samplingPeriod: SensorInterval.gameInterval)
-        .listen((g) {
-      if (!manual && game.running && foreground) {
+    gyroSub = gyroscopeEvents.listen((g) {
+      if (!manual && game.running && !game.paused && foreground) {
         final angularSpeed = g.x.abs() + g.y.abs() + g.z.abs();
         if (angularSpeed > 6.5) {
           if (game.triggerGyroPulse()) {
             HapticFeedback.mediumImpact();
+            soundBank.playShield();
           }
         }
       }
@@ -177,17 +195,20 @@ class _GamePageState extends State<GamePage>
         ? 0.0
         : ((now - last!).inMicroseconds / 1000000).clamp(0.0, .035).toDouble();
     last = now;
-    if (!foreground || !game.running) return;
+    if (!foreground || !game.running || game.paused) return;
 
     final event = game.step(tilt, dt);
     if (event == 1) {
       HapticFeedback.selectionClick();
+      soundBank.playPickup();
       _saveProgress();
     } else if (event == 3) {
       HapticFeedback.mediumImpact();
+      soundBank.playStar();
       _saveProgress();
     } else if (event == 2) {
       HapticFeedback.mediumImpact();
+      soundBank.playWin();
       if (game.currentLevel < GravityGame.maxLevels &&
           game.currentLevel + 1 > unlockedLevel) {
         unlockedLevel = game.currentLevel + 1;
@@ -195,6 +216,7 @@ class _GamePageState extends State<GamePage>
       _saveProgress();
     } else if (event == -1) {
       HapticFeedback.heavyImpact();
+      soundBank.playHit();
       _saveProgress();
     }
     if (mounted) setState(() {});
@@ -224,17 +246,25 @@ class _GamePageState extends State<GamePage>
     accelSub?.cancel();
     gyroSub?.cancel();
     ticker.dispose();
+    soundBank.dispose();
     super.dispose();
   }
 
   void start() {
     setState(() {
+      if (game.paused) {
+        game.paused = false;
+        last = null;
+        return;
+      }
       if (game.lives == 0 || game.gameWon) {
         game.reset(game.size, level: 1);
       } else if (game.levelCompleted) {
         game.reset(game.size, level: game.currentLevel + 1, keepScore: true);
       }
       game.running = true;
+      game.paused = false;
+      last = null;
     });
   }
 
@@ -250,10 +280,27 @@ class _GamePageState extends State<GamePage>
 
   @override
   Widget build(BuildContext context) {
+    final lowTime = game.levelTimeLeft <= 10.0;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Gravity Ball · Flutter'),
         actions: [
+          if (game.running)
+            IconButton(
+              tooltip: game.paused ? 'Reanudar' : 'Pausar',
+              onPressed: () {
+                setState(() {
+                  game.paused = !game.paused;
+                  if (!game.paused) last = null;
+                });
+              },
+              icon: Icon(game.paused ? Icons.play_arrow : Icons.pause),
+            ),
+          IconButton(
+            tooltip: soundBank.muted ? 'Activar sonido' : 'Silenciar',
+            onPressed: () => setState(() => soundBank.muted = !soundBank.muted),
+            icon: Icon(soundBank.muted ? Icons.volume_off : Icons.volume_up),
+          ),
           IconButton(
             tooltip: 'Calibrar sensor',
             onPressed: calibrateSensor,
@@ -262,13 +309,18 @@ class _GamePageState extends State<GamePage>
           IconButton(
             tooltip: 'Escudo / Turbo (Giroscopio)',
             onPressed: () {
-              if (game.triggerGyroPulse()) HapticFeedback.mediumImpact();
+              if (game.triggerGyroPulse()) {
+                HapticFeedback.mediumImpact();
+                soundBank.playShield();
+              }
             },
             icon: Icon(
               Icons.shield,
               color: game.isShieldActive
-                  ? Colors.cyanAccent
-                  : (game.shieldCooldown == 0 ? Colors.amber : Colors.grey),
+                  ? const Color(0xFFFFD166)
+                  : (game.shieldCooldown == 0
+                      ? const Color(0xFF00E5FF)
+                      : Colors.grey),
             ),
           ),
           IconButton(
@@ -282,38 +334,84 @@ class _GamePageState extends State<GamePage>
       body: SafeArea(
         child: Column(
           children: [
-            // HUD Superior: Puntos, Nivel y Vidas
+            // HUD Superior: Puntos, Nivel, Reloj y Vidas
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('Puntos: ${game.score}',
-                      style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.bold)),
+                  Row(
+                    children: [
+                      Text('Puntos: ${game.score}',
+                          style: const TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.bold)),
+                      if (game.comboCount > 1) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color:
+                                const Color(0xFF00F5D4).withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFF00F5D4)),
+                          ),
+                          child: Text(
+                            'x${game.comboCount.clamp(1, 5)}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF00F5D4),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                   Container(
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                        const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                     decoration: BoxDecoration(
                       color: game.hasChaser
-                          ? Colors.redAccent.withValues(alpha: 0.25)
-                          : Colors.indigo.withValues(alpha: 0.25),
+                          ? const Color(0xFFFF2A5F).withValues(alpha: 0.22)
+                          : const Color(0xFF00E5FF).withValues(alpha: 0.16),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: game.hasChaser
-                            ? Colors.redAccent
-                            : Colors.indigoAccent,
+                            ? const Color(0xFFFF2A5F)
+                            : const Color(0xFF00E5FF),
                       ),
                     ),
                     child: Text(
                       'Nv ${game.currentLevel}/10 (${game.targetsCollectedInLevel}/${game.targetsRequiredForLevel})',
                       style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 13),
+                          fontWeight: FontWeight.bold, fontSize: 12),
                     ),
                   ),
-                  Text('Vidas: ${game.lives}',
-                      style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.bold)),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.timer,
+                        size: 16,
+                        color:
+                            lowTime ? const Color(0xFFFF2A5F) : Colors.white70,
+                      ),
+                      const SizedBox(width: 2),
+                      Text(
+                        '${game.levelTimeLeft.ceil()}s',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color:
+                              lowTime ? const Color(0xFFFF2A5F) : Colors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Text('Vidas: ${game.lives}',
+                          style: const TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -326,7 +424,7 @@ class _GamePageState extends State<GamePage>
                     Icons.bolt,
                     size: 16,
                     color: game.shieldCooldown == 0
-                        ? Colors.cyanAccent
+                        ? const Color(0xFF00E5FF)
                         : Colors.grey,
                   ),
                   const SizedBox(width: 4),
@@ -336,22 +434,22 @@ class _GamePageState extends State<GamePage>
                           ? (game.shieldTimer / 2.2)
                           : (1.0 - (game.shieldCooldown / 4.5)).clamp(0.0, 1.0),
                       color: game.isShieldActive
-                          ? Colors.cyanAccent
-                          : Colors.amber,
+                          ? const Color(0xFFFFD166)
+                          : const Color(0xFF00E5FF),
                       backgroundColor: Colors.white12,
                       minHeight: 6,
                       borderRadius: BorderRadius.circular(4),
                     ),
                   ),
                   const SizedBox(width: 10),
-                  const Icon(Icons.star, size: 17, color: Colors.amber),
+                  const Icon(Icons.star, size: 17, color: Color(0xFFFFD166)),
                   const SizedBox(width: 2),
                   Text(
                       '${game.starsCollectedInLevel}/${GravityGame.maxStarsPerLevel}',
                       style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.bold,
-                          color: Colors.amber)),
+                          color: Color(0xFFFFD166))),
                   const SizedBox(width: 10),
                   Text('Récord: ${game.highScore}',
                       style:
@@ -393,9 +491,11 @@ class _GamePageState extends State<GamePage>
                             bgImage: backgroundImage,
                           ),
                         ),
-                        if (!game.running)
+                        if (!game.running || game.paused)
                           Center(
                             child: Card(
+                              color: const Color(0xFF0B101B)
+                                  .withValues(alpha: 0.92),
                               margin: const EdgeInsets.all(20),
                               child: Padding(
                                 padding: const EdgeInsets.all(20),
@@ -403,13 +503,15 @@ class _GamePageState extends State<GamePage>
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Text(
-                                      game.gameWon
-                                          ? '¡Campeón Galáctico!'
-                                          : game.lives == 0
-                                              ? 'Juego terminado'
-                                              : game.levelCompleted
-                                                  ? '¡Nivel ${game.currentLevel} Superado!'
-                                                  : 'Gravity Ball',
+                                      game.paused
+                                          ? 'Juego en Pausa'
+                                          : game.gameWon
+                                              ? '¡Campeón Galáctico!'
+                                              : game.lives == 0
+                                                  ? 'Juego terminado'
+                                                  : game.levelCompleted
+                                                      ? '¡Nivel ${game.currentLevel} Superado!'
+                                                      : 'Gravity Ball',
                                       style: Theme.of(context)
                                           .textTheme
                                           .headlineSmall,
@@ -419,52 +521,60 @@ class _GamePageState extends State<GamePage>
                                       game.currentLevelTitle,
                                       style: const TextStyle(
                                         fontWeight: FontWeight.bold,
-                                        color: Colors.amber,
+                                        color: Color(0xFFFFD166),
                                       ),
                                     ),
                                     const SizedBox(height: 8),
                                     Text(
-                                      game.gameWon
-                                          ? 'Completaste los 10 niveles con ${game.score} pts y ${game.starsCollectedInLevel} ★.'
-                                          : game.lives == 0
-                                              ? 'Puntaje final: ${game.score} | Estrellas: ${game.starsCollectedInLevel} ★'
-                                              : game.hasChaser
-                                                  ? '¡CUIDADO! Un cazador te persigue. Sacude tu celular para ganar un Escudo y ser mas Rapido.'
-                                                  : 'Mueve tu celular para recolectar todas las estrellas pero ten cuidado con los obstaculos.',
+                                      game.paused
+                                          ? 'Tómate un respiro. Pulsa continuar cuando estés listo.'
+                                          : game.gameWon
+                                              ? 'Completaste los 10 niveles con ${game.score} pts y ${game.totalStarsCollected} ★.'
+                                              : game.lives == 0
+                                                  ? 'Puntaje final: ${game.score} | Estrellas: ${game.totalStarsCollected} ★'
+                                                  : game.hasChaser
+                                                      ? '¡CUIDADO! Un cazador te persigue. Sacude tu celular para ganar un Escudo y ser mas Rapido.'
+                                                      : 'Mueve tu celular para recolectar todas las estrellas pero ten cuidado con los obstaculos.',
                                       textAlign: TextAlign.center,
                                     ),
-                                    const SizedBox(height: 12),
-                                    Wrap(
-                                      spacing: 6,
-                                      runSpacing: 6,
-                                      alignment: WrapAlignment.center,
-                                      children: List.generate(
-                                          GravityGame.maxLevels, (idx) {
-                                        final lvl = idx + 1;
-                                        final isChaseLvl = lvl >= 6;
-                                        return ChoiceChip(
-                                          label: Text('$lvl'),
-                                          selected: game.currentLevel == lvl,
-                                          selectedColor: isChaseLvl
-                                              ? Colors.redAccent
-                                              : Colors.indigoAccent,
-                                          onSelected: (_) {
-                                            setState(() {
-                                              game.reset(game.size, level: lvl);
-                                            });
-                                          },
-                                        );
-                                      }),
-                                    ),
+                                    if (!game.paused) ...[
+                                      const SizedBox(height: 12),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 6,
+                                        alignment: WrapAlignment.center,
+                                        children: List.generate(
+                                            GravityGame.maxLevels, (idx) {
+                                          final lvl = idx + 1;
+                                          final isChaseLvl = lvl >= 6;
+                                          return ChoiceChip(
+                                            label: Text('$lvl'),
+                                            selected: game.currentLevel == lvl,
+                                            selectedColor: isChaseLvl
+                                                ? const Color(0xFFFF2A5F)
+                                                : const Color(0xFF00E5FF)
+                                                    .withValues(alpha: 0.45),
+                                            onSelected: (_) {
+                                              setState(() {
+                                                game.reset(game.size,
+                                                    level: lvl);
+                                              });
+                                            },
+                                          );
+                                        }),
+                                      ),
+                                    ],
                                     const SizedBox(height: 14),
                                     FilledButton(
                                       onPressed: start,
                                       child: Text(
-                                        game.lives == 0 || game.gameWon
-                                            ? 'Reiniciar'
-                                            : game.levelCompleted
-                                                ? 'Siguiente Nivel (${game.currentLevel + 1})'
-                                                : 'Jugar / continuar',
+                                        game.paused
+                                            ? 'Continuar partida'
+                                            : game.lives == 0 || game.gameWon
+                                                ? 'Reiniciar'
+                                                : game.levelCompleted
+                                                    ? 'Siguiente Nivel (${game.currentLevel + 1})'
+                                                    : 'Jugar / continuar',
                                       ),
                                     ),
                                   ],
@@ -512,7 +622,6 @@ class GamePainter extends CustomPainter {
   void _drawNeonBar(Canvas canvas, Rect rect, Color baseColor) {
     final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(8));
 
-    // Resplandor exterior suave
     canvas.drawRRect(
       rrect.inflate(2.5),
       Paint()
@@ -520,13 +629,11 @@ class GamePainter extends CustomPainter {
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
     );
 
-    // Relleno semitransparente estilo cristal espacial
     canvas.drawRRect(
       rrect,
       Paint()..color = baseColor.withValues(alpha: 0.78),
     );
 
-    // Borde neón nítido
     canvas.drawRRect(
       rrect,
       Paint()
@@ -647,8 +754,8 @@ class GamePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     _drawBackground(canvas, size);
 
-    // Cuadrícula mucho más sutil para no tapar el planeta
-    final grid = Paint()..color = const Color(0xFF00E5FF).withValues(alpha: 0.04);
+    final grid = Paint()
+      ..color = const Color(0xFF00E5FF).withValues(alpha: 0.04);
     for (double x = 0; x < size.width; x += 36) {
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), grid);
     }
@@ -656,17 +763,14 @@ class GamePainter extends CustomPainter {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
     }
 
-    // Obstáculos fijos: Carmesí Neón translúcido
     for (final r in game.obstacles) {
       _drawNeonBar(canvas, r, const Color(0xFFFF2A5F));
     }
 
-    // Obstáculos móviles: Ámbar Solar (combina con la lava del planeta)
     for (final m in game.movingObstacles) {
       _drawNeonBar(canvas, m.rect, const Color(0xFFFF9100));
     }
 
-    // Estela de movimiento
     for (int i = 0; i < game.trail.length; i++) {
       final ratio = (i + 1) / game.trail.length;
       canvas.drawCircle(
@@ -733,7 +837,7 @@ class GamePainter extends CustomPainter {
       );
     }
 
-    // Jugador con borde Cian Eléctrico (o Dorado si tiene escudo)
+    // Jugador
     _drawCircularAvatar(
       canvas,
       game.ball,
@@ -750,6 +854,37 @@ class GamePainter extends CustomPainter {
         3.5,
         Paint()
           ..color = p.color.withValues(alpha: (p.life / 0.75).clamp(0.0, 1.0)),
+      );
+    }
+
+    // Textos flotantes (+20 x2!, +100 ★ ¡PELIGRO!, etc.)
+    for (final ft in game.floatingTexts) {
+      final alpha = (ft.life / 1.1).clamp(0.0, 1.0);
+      final tp = TextPainter(
+        text: TextSpan(
+          text: ft.text,
+          style: TextStyle(
+            color: ft.color.withValues(alpha: alpha),
+            fontSize: 13,
+            fontWeight: FontWeight.bold,
+            shadows: [
+              Shadow(
+                color: Colors.black.withValues(alpha: alpha * 0.9),
+                blurRadius: 4,
+              ),
+            ],
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(
+        canvas,
+        Offset(
+          (ft.position.dx - tp.width / 2)
+              .clamp(8.0, size.width - tp.width - 8.0),
+          (ft.position.dy - tp.height / 2)
+              .clamp(8.0, size.height - tp.height - 8.0),
+        ),
       );
     }
   }

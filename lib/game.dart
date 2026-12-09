@@ -15,10 +15,19 @@ class Particle {
   Particle(this.position, this.velocity, this.life, this.color);
 }
 
+class FloatingText {
+  Offset position;
+  String text;
+  Color color;
+  double life;
+  FloatingText(this.position, this.text, this.color, {this.life = 1.1});
+}
+
 class LevelDefinition {
   final int level;
   final String title;
   final int targetGoal;
+  final double timeLimit;
   final bool hasChaser;
   final double chaserSpeed;
   final List<Rect> staticObstacles;
@@ -28,6 +37,7 @@ class LevelDefinition {
     required this.level,
     required this.title,
     required this.targetGoal,
+    this.timeLimit = 45.0,
     this.hasChaser = false,
     this.chaserSpeed = 0,
     this.staticObstacles = const [],
@@ -35,7 +45,7 @@ class LevelDefinition {
   });
 }
 
-/// Motor independiente del sensor y de la interfaz (10 Niveles + Persecución + 3 Estrellas de Riesgo + Escudo).
+/// Motor independiente del sensor y de la interfaz (10 Niveles + Persecución + 3 Estrellas + Combos + Tiempo).
 class GravityGame {
   final Random random;
   GravityGame({Random? random}) : random = random ?? Random();
@@ -62,10 +72,17 @@ class GravityGame {
   double shieldCooldown = 0.0;
   bool get isShieldActive => shieldTimer > 0;
 
+  // Temporizador y Combos
+  double levelTimeLeft = 45.0;
+  double levelTimeMax = 45.0;
+  int comboCount = 0;
+  double comboTimer = 0.0;
+
   List<Rect> obstacles = [];
   List<MovingObstacle> movingObstacles = [];
   List<Offset> trail = [];
   List<Particle> particles = [];
+  List<FloatingText> floatingTexts = [];
 
   int score = 0;
   int highScore = 0;
@@ -74,6 +91,7 @@ class GravityGame {
   int targetsCollectedInLevel = 0;
   int targetsRequiredForLevel = 3;
   bool running = false;
+  bool paused = false;
   bool levelCompleted = false;
   bool gameWon = false;
 
@@ -93,6 +111,7 @@ class GravityGame {
           level: 1,
           title: 'Nivel 1 · Órbita Inicial',
           targetGoal: 3,
+          timeLimit: 40,
           staticObstacles: [
             Rect.fromLTRB(w * .12, h * .28, w * .45, h * .33),
             Rect.fromLTRB(w * .55, h * .65, w * .88, h * .70),
@@ -104,6 +123,7 @@ class GravityGame {
           level: 2,
           title: 'Nivel 2 · Pasillo Estrecho',
           targetGoal: 4,
+          timeLimit: 42,
           staticObstacles: [
             Rect.fromLTRB(w * .10, h * .20, w * .72, h * .24),
             Rect.fromLTRB(w * .28, h * .37, w * .90, h * .41),
@@ -116,13 +136,16 @@ class GravityGame {
           level: 3,
           title: 'Nivel 3 · Barreras Móviles',
           targetGoal: 4,
+          timeLimit: 45,
           staticObstacles: [
             Rect.fromLTRB(w * .15, h * .20, w * .42, h * .24),
             Rect.fromLTRB(w * .58, h * .76, w * .85, h * .80),
           ],
           movingObstacles: [
-            MovingObstacle(Rect.fromLTWH(w * .10, h * .34, w * .28, 16), const Offset(110, 0)),
-            MovingObstacle(Rect.fromLTWH(w * .60, h * .64, w * .28, 16), const Offset(-110, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .10, h * .34, w * .28, 16),
+                const Offset(110, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .60, h * .64, w * .28, 16),
+                const Offset(-110, 0)),
           ],
         );
       case 4:
@@ -130,13 +153,16 @@ class GravityGame {
           level: 4,
           title: 'Nivel 4 · Cruz Dinámica',
           targetGoal: 5,
+          timeLimit: 48,
           staticObstacles: [
             Rect.fromLTRB(w * .15, h * .18, w * .22, h * .38),
             Rect.fromLTRB(w * .78, h * .62, w * .85, h * .82),
           ],
           movingObstacles: [
-            MovingObstacle(Rect.fromLTWH(w * .20, h * .34, w * .25, 16), const Offset(140, 0)),
-            MovingObstacle(Rect.fromLTWH(w * .50, h * .65, w * .25, 16), const Offset(-140, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .20, h * .34, w * .25, 16),
+                const Offset(140, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .50, h * .65, w * .25, 16),
+                const Offset(-140, 0)),
           ],
         );
       case 5:
@@ -144,6 +170,7 @@ class GravityGame {
           level: 5,
           title: 'Nivel 5 · Laberinto Crítico',
           targetGoal: 5,
+          timeLimit: 50,
           staticObstacles: [
             Rect.fromLTRB(w * .10, h * .18, w * .42, h * .22),
             Rect.fromLTRB(w * .58, h * .18, w * .90, h * .22),
@@ -151,8 +178,10 @@ class GravityGame {
             Rect.fromLTRB(w * .58, h * .78, w * .90, h * .82),
           ],
           movingObstacles: [
-            MovingObstacle(Rect.fromLTWH(w * .30, h * .34, w * .30, 16), const Offset(160, 0)),
-            MovingObstacle(Rect.fromLTWH(w * .40, h * .64, w * .30, 16), const Offset(-160, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .30, h * .34, w * .30, 16),
+                const Offset(160, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .40, h * .64, w * .30, 16),
+                const Offset(-160, 0)),
           ],
         );
       case 6:
@@ -160,6 +189,7 @@ class GravityGame {
           level: 6,
           title: 'Nivel 6 · ¡Persecución Lenta!',
           targetGoal: 4,
+          timeLimit: 45,
           hasChaser: true,
           chaserSpeed: 68,
           staticObstacles: [
@@ -168,11 +198,11 @@ class GravityGame {
           ],
         );
       case 7:
-        // Corregido: sin plataforma móvil en el centro (movida a h * 0.36 y h * 0.62)
         return LevelDefinition(
           level: 7,
           title: 'Nivel 7 · Cazador Ágil',
           targetGoal: 5,
+          timeLimit: 48,
           hasChaser: true,
           chaserSpeed: 84,
           staticObstacles: [
@@ -181,8 +211,10 @@ class GravityGame {
             Rect.fromLTRB(w * .32, h * .76, w * .68, h * .80),
           ],
           movingObstacles: [
-            MovingObstacle(Rect.fromLTWH(w * .15, h * .36, w * .26, 16), const Offset(130, 0)),
-            MovingObstacle(Rect.fromLTWH(w * .58, h * .62, w * .26, 16), const Offset(-130, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .15, h * .36, w * .26, 16),
+                const Offset(130, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .58, h * .62, w * .26, 16),
+                const Offset(-130, 0)),
           ],
         );
       case 8:
@@ -190,6 +222,7 @@ class GravityGame {
           level: 8,
           title: 'Nivel 8 · Sin Escapatoria',
           targetGoal: 5,
+          timeLimit: 50,
           hasChaser: true,
           chaserSpeed: 98,
           staticObstacles: [
@@ -197,16 +230,18 @@ class GravityGame {
             Rect.fromLTRB(w * .73, h * .62, w * .78, h * .82),
           ],
           movingObstacles: [
-            MovingObstacle(Rect.fromLTWH(w * .15, h * .34, w * .25, 16), const Offset(150, 0)),
-            MovingObstacle(Rect.fromLTWH(w * .55, h * .65, w * .25, 16), const Offset(-150, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .15, h * .34, w * .25, 16),
+                const Offset(150, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .55, h * .65, w * .25, 16),
+                const Offset(-150, 0)),
           ],
         );
       case 9:
-        // Corregido: sin plataforma móvil en el centro (movida a h * 0.35 y h * 0.63)
         return LevelDefinition(
           level: 9,
           title: 'Nivel 9 · Asedio Total',
           targetGoal: 6,
+          timeLimit: 55,
           hasChaser: true,
           chaserSpeed: 112,
           staticObstacles: [
@@ -216,16 +251,18 @@ class GravityGame {
             Rect.fromLTRB(w * .58, h * .76, w * .88, h * .80),
           ],
           movingObstacles: [
-            MovingObstacle(Rect.fromLTWH(w * .18, h * .35, w * .28, 16), const Offset(170, 0)),
-            MovingObstacle(Rect.fromLTWH(w * .54, h * .63, w * .28, 16), const Offset(-170, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .18, h * .35, w * .28, 16),
+                const Offset(170, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .54, h * .63, w * .28, 16),
+                const Offset(-170, 0)),
           ],
         );
       default:
-        // Nivel 10 también con carriles arriba y abajo del centro
         return LevelDefinition(
           level: 10,
           title: 'Nivel 10 · Duelo Final',
           targetGoal: 7,
+          timeLimit: 60,
           hasChaser: true,
           chaserSpeed: 128,
           staticObstacles: [
@@ -233,8 +270,10 @@ class GravityGame {
             Rect.fromLTRB(w * .55, h * .74, w * .82, h * .78),
           ],
           movingObstacles: [
-            MovingObstacle(Rect.fromLTWH(w * .10, h * .36, w * .25, 16), const Offset(190, 0)),
-            MovingObstacle(Rect.fromLTWH(w * .65, h * .62, w * .25, 16), const Offset(-190, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .10, h * .36, w * .25, 16),
+                const Offset(190, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .65, h * .62, w * .25, 16),
+                const Offset(-190, 0)),
           ],
         );
     }
@@ -252,20 +291,25 @@ class GravityGame {
     currentLevel = level.clamp(1, maxLevels);
     targetsCollectedInLevel = 0;
     starsCollectedInLevel = 0;
+    comboCount = 0;
+    comboTimer = 0.0;
     running = false;
+    paused = false;
     levelCompleted = false;
     gameWon = false;
-    // Pequeño escudo de cortesía de 1.0s al iniciar/reaparecer para evitar choques instantáneos
-    shieldTimer = 1.0;
+    shieldTimer = 0.0;
     shieldCooldown = 0.0;
     trail.clear();
     particles.clear();
+    floatingTexts.clear();
 
     ball = Offset(s.width / 2, s.height / 2);
     velocity = Offset.zero;
 
     final cfg = _buildLevelConfig(currentLevel, s);
     targetsRequiredForLevel = cfg.targetGoal;
+    levelTimeMax = cfg.timeLimit;
+    levelTimeLeft = cfg.timeLimit;
     hasChaser = cfg.hasChaser;
     chaserSpeed = cfg.chaserSpeed;
     obstacles = List<Rect>.from(cfg.staticObstacles);
@@ -279,11 +323,18 @@ class GravityGame {
     relocateStar();
   }
 
+  void addFloatingText(Offset pos, String text, Color color) {
+    floatingTexts.add(FloatingText(pos, text, color));
+  }
+
   bool triggerGyroPulse() {
-    if (!running || shieldCooldown > 0 || isShieldActive) return false;
+    if (!running || paused || shieldCooldown > 0 || isShieldActive)
+      return false;
     shieldTimer = 2.2;
     shieldCooldown = 4.5;
     _spawnParticles(ball, const Color(0xFF00E5FF), 18);
+    addFloatingText(
+        ball - const Offset(0, 24), '¡ESCUDO ACTIVO!', const Color(0xFF00E5FF));
 
     if (hasChaser) {
       final diff = chaser - ball;
@@ -291,8 +342,10 @@ class GravityGame {
       if (dist > 0 && dist < 180) {
         chaser += (diff / dist) * 90;
         chaser = Offset(
-          chaser.dx.clamp(chaserRadius, max(chaserRadius, size.width - chaserRadius)),
-          chaser.dy.clamp(chaserRadius, max(chaserRadius, size.height - chaserRadius)),
+          chaser.dx.clamp(
+              chaserRadius, max(chaserRadius, size.width - chaserRadius)),
+          chaser.dy.clamp(
+              chaserRadius, max(chaserRadius, size.height - chaserRadius)),
         );
       }
     }
@@ -314,7 +367,8 @@ class GravityGame {
         26 + random.nextDouble() * max(0, size.height - 52),
       );
       final hitsStatic = obstacles.any((r) => hits(p, itemRadius + 6, r));
-      final hitsMoving = movingObstacles.any((m) => hits(p, itemRadius + 6, m.rect));
+      final hitsMoving =
+          movingObstacles.any((m) => hits(p, itemRadius + 6, m.rect));
       final farFromBall = (p - ball).distance > radius + itemRadius + 18;
       final farFromOther = avoidPoint == null || (p - avoidPoint).distance > 36;
       if (farFromBall && farFromOther && !hitsStatic && !hitsMoving) {
@@ -337,7 +391,6 @@ class GravityGame {
     star = _findFreePoint(starRadius, avoidPoint: target);
   }
 
-  /// Genera un nuevo obstáculo móvil lejos del jugador al recoger una estrella.
   void _spawnExtraMovingObstacle() {
     if (size.width < 80 || size.height < 80) return;
     final isHorizontal = random.nextBool();
@@ -349,11 +402,13 @@ class GravityGame {
       final top = 16 + random.nextDouble() * max(1, size.height - obsH - 32);
       final candidate = Rect.fromLTWH(left, top, obsW, obsH);
 
-      if (!hits(ball, radius + 48, candidate) && !hits(target, targetRadius + 14, candidate)) {
-        final speed = (120 + random.nextDouble() * 65) * (random.nextBool() ? 1 : -1);
+      if (!hits(ball, radius + 48, candidate) &&
+          !hits(target, targetRadius + 14, candidate)) {
+        final speed =
+            (120 + random.nextDouble() * 65) * (random.nextBool() ? 1 : -1);
         final vel = isHorizontal ? Offset(speed, 0) : Offset(0, speed);
         movingObstacles.add(MovingObstacle(candidate, vel));
-        _spawnParticles(candidate.center, const Color(0xFFFF6D00), 14);
+        _spawnParticles(candidate.center, const Color(0xFFFF9100), 14);
         return;
       }
     }
@@ -372,12 +427,16 @@ class GravityGame {
     }
   }
 
-  void _loseLife() {
+  void _loseLife({String reason = '¡IMPACTO!'}) {
     lives--;
-    _spawnParticles(ball, const Color(0xFFFF1744), 22);
+    comboCount = 0;
+    comboTimer = 0.0;
+    _spawnParticles(ball, const Color(0xFFFF2A5F), 22);
+    addFloatingText(
+        ball - const Offset(0, 20), reason, const Color(0xFFFF2A5F));
     ball = Offset(size.width / 2, size.height / 2);
     velocity = Offset.zero;
-    shieldTimer = 1.2; // 1.2s de invulnerabilidad al reaparecer en el centro
+    shieldTimer = 1.2;
     trail.clear();
     if (hasChaser) {
       chaser = Offset(size.width - 32, 32);
@@ -388,17 +447,37 @@ class GravityGame {
     }
   }
 
-  /// Devuelve 1 al recoger objetivo, 2 al completar nivel, 3 al recoger estrella, -1 al chocar, 0 en otro caso.
+  /// Devuelve 1 al recoger objetivo, 2 al completar nivel, 3 al recoger estrella, -1 al chocar/tiempo, 0 en otro caso.
   int step(Offset tilt, double dt) {
-    if (!running || lives <= 0 || size.width < 40 || size.height < 40) return 0;
+    if (!running || paused || lives <= 0 || size.width < 40 || size.height < 40)
+      return 0;
 
+    // Actualizar temporizador del nivel
+    levelTimeLeft = max(0.0, levelTimeLeft - dt);
+    if (levelTimeLeft <= 0.0) {
+      levelTimeLeft = levelTimeMax;
+      _loseLife(reason: '¡TIEMPO AGOTADO!');
+      return -1;
+    }
+
+    // Actualizar temporizador de combo y escudo
+    if (comboTimer > 0) {
+      comboTimer = max(0.0, comboTimer - dt);
+      if (comboTimer == 0.0) comboCount = 0;
+    }
     if (shieldTimer > 0) shieldTimer = max(0.0, shieldTimer - dt);
     if (shieldCooldown > 0) shieldCooldown = max(0.0, shieldCooldown - dt);
 
+    // Actualizar partículas y textos flotantes
     for (int i = particles.length - 1; i >= 0; i--) {
       particles[i].position += particles[i].velocity * dt;
       particles[i].life -= dt;
       if (particles[i].life <= 0) particles.removeAt(i);
+    }
+    for (int i = floatingTexts.length - 1; i >= 0; i--) {
+      floatingTexts[i].position += const Offset(0, -28) * dt;
+      floatingTexts[i].life -= dt;
+      if (floatingTexts[i].life <= 0) floatingTexts.removeAt(i);
     }
 
     for (final m in movingObstacles) {
@@ -449,8 +528,9 @@ class GravityGame {
         );
       }
 
-      if (!isShieldActive && (ball - chaser).distance <= radius + chaserRadius - 2) {
-        _loseLife();
+      if (!isShieldActive &&
+          (ball - chaser).distance <= radius + chaserRadius - 2) {
+        _loseLife(reason: '¡ATRAPADO!');
         return -1;
       }
     }
@@ -460,12 +540,12 @@ class GravityGame {
       final hitStatic = obstacles.any((r) => hits(ball, radius, r));
       final hitMoving = movingObstacles.any((m) => hits(ball, radius, m.rect));
       if (hitStatic || hitMoving) {
-        _loseLife();
+        _loseLife(reason: '¡CHOQUE!');
         return -1;
       }
     }
 
-    // Recolección de Estrella Dorada (Máx 3 por nivel: +100 pts, acelera al cazador y crea un obstáculo móvil)
+    // Estrella Dorada (+100 pts, acelera al cazador y crea obstáculo móvil)
     if (hasStar && (ball - star).distance <= radius + starRadius) {
       starsCollectedInLevel++;
       totalStarsCollected++;
@@ -477,17 +557,30 @@ class GravityGame {
       }
       _spawnExtraMovingObstacle();
 
-      _spawnParticles(star, const Color(0xFFFFD700), 22);
+      _spawnParticles(star, const Color(0xFFFFD166), 22);
+      addFloatingText(
+        star - const Offset(0, 16),
+        hasChaser ? '+100 ★ ¡PELIGRO!' : '+100 ★ ¡OBSTÁCULO!',
+        const Color(0xFFFFD166),
+      );
       relocateStar();
       return 3;
     }
 
-    // Recolección de objetivo verde
+    // Objetivo verde con sistema de Combo
     if ((ball - target).distance <= radius + targetRadius) {
-      score += 10 * currentLevel;
+      comboCount++;
+      comboTimer = 4.0;
+      final multiplier = comboCount.clamp(1, 5);
+      final gained = 10 * currentLevel * multiplier;
+      score += gained;
       if (score > highScore) highScore = score;
       targetsCollectedInLevel++;
-      _spawnParticles(target, const Color(0xFF00E676), 16);
+
+      _spawnParticles(target, const Color(0xFF00F5D4), 16);
+      final label = multiplier > 1 ? '+$gained (x$multiplier!)' : '+$gained';
+      addFloatingText(
+          target - const Offset(0, 16), label, const Color(0xFF00F5D4));
 
       if (targetsCollectedInLevel >= targetsRequiredForLevel) {
         running = false;
