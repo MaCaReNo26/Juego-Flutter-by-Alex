@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -72,6 +73,7 @@ class _GamePageState extends State<GamePage>
       if (mounted) {
         setState(() {
           game.highScore = prefs.getInt('high_score') ?? 0;
+          game.totalStarsCollected = prefs.getInt('total_stars') ?? 0;
           unlockedLevel = prefs.getInt('unlocked_level') ?? 1;
         });
       }
@@ -82,6 +84,7 @@ class _GamePageState extends State<GamePage>
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt('high_score', game.highScore);
+      await prefs.setInt('total_stars', game.totalStarsCollected);
       if (game.currentLevel > unlockedLevel) {
         unlockedLevel = game.currentLevel;
         await prefs.setInt('unlocked_level', unlockedLevel);
@@ -106,14 +109,14 @@ class _GamePageState extends State<GamePage>
       final frame = await codec.getNextFrame();
       return frame.image;
     } catch (_) {
-      return null; // Respaldo limpio si la imagen aún no está en assets
+      return null;
     }
   }
 
   void listenSensors() {
-    // 1. Acelerómetro (Movimiento con calibración)
-    accelSub = accelerometerEventStream(samplingPeriod: SensorInterval.gameInterval)
-        .listen((e) {
+    accelSub =
+        accelerometerEventStream(samplingPeriod: SensorInterval.gameInterval)
+            .listen((e) {
       if (!manual) {
         rawAccel = Offset(-e.x, e.y);
         tilt = rawAccel - calibrationOffset;
@@ -130,7 +133,6 @@ class _GamePageState extends State<GamePage>
       }
     });
 
-    // 2. Giroscopio (Giro rápido de muñeca = Escudo / Turbo)
     gyroSub = gyroscopeEventStream(samplingPeriod: SensorInterval.gameInterval)
         .listen((g) {
       if (!manual && game.running && foreground) {
@@ -168,6 +170,9 @@ class _GamePageState extends State<GamePage>
     final event = game.step(tilt, dt);
     if (event == 1) {
       HapticFeedback.selectionClick();
+      _saveProgress();
+    } else if (event == 3) {
+      HapticFeedback.mediumImpact();
       _saveProgress();
     } else if (event == 2) {
       HapticFeedback.mediumImpact();
@@ -256,7 +261,8 @@ class _GamePageState extends State<GamePage>
           ),
           IconButton(
             tooltip: 'Reiniciar',
-            onPressed: () => setState(() => game.reset(game.size, level: game.currentLevel)),
+            onPressed: () =>
+                setState(() => game.reset(game.size, level: game.currentLevel)),
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -264,36 +270,42 @@ class _GamePageState extends State<GamePage>
       body: SafeArea(
         child: Column(
           children: [
-            // HUD Superior: Puntos, Nivel, Récord y Vidas
+            // HUD Superior: Puntos, Nivel y Vidas
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text('Puntos: ${game.score}',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.bold)),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                     decoration: BoxDecoration(
                       color: game.hasChaser
                           ? Colors.redAccent.withValues(alpha: 0.25)
                           : Colors.indigo.withValues(alpha: 0.25),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: game.hasChaser ? Colors.redAccent : Colors.indigoAccent,
+                        color: game.hasChaser
+                            ? Colors.redAccent
+                            : Colors.indigoAccent,
                       ),
                     ),
                     child: Text(
                       'Nv ${game.currentLevel}/10 (${game.targetsCollectedInLevel}/${game.targetsRequiredForLevel})',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 13),
                     ),
                   ),
                   Text('Vidas: ${game.lives}',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.bold)),
                 ],
               ),
             ),
-            // Barra de energía de Giroscopio + Récord
+            // Barra de energía de Giroscopio + Estrellas + Récord
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14),
               child: Row(
@@ -301,7 +313,9 @@ class _GamePageState extends State<GamePage>
                   Icon(
                     Icons.bolt,
                     size: 16,
-                    color: game.shieldCooldown == 0 ? Colors.cyanAccent : Colors.grey,
+                    color: game.shieldCooldown == 0
+                        ? Colors.cyanAccent
+                        : Colors.grey,
                   ),
                   const SizedBox(width: 4),
                   Expanded(
@@ -309,15 +323,27 @@ class _GamePageState extends State<GamePage>
                       value: game.isShieldActive
                           ? (game.shieldTimer / 2.2)
                           : (1.0 - (game.shieldCooldown / 4.5)).clamp(0.0, 1.0),
-                      color: game.isShieldActive ? Colors.cyanAccent : Colors.amber,
+                      color: game.isShieldActive
+                          ? Colors.cyanAccent
+                          : Colors.amber,
                       backgroundColor: Colors.white12,
                       minHeight: 6,
                       borderRadius: BorderRadius.circular(4),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
+                  const Icon(Icons.star, size: 17, color: Colors.amber),
+                  const SizedBox(width: 2),
+                  Text(
+                      '${game.starsCollectedInLevel}/${GravityGame.maxStarsPerLevel}',
+                      style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.amber)),
+                  const SizedBox(width: 10),
                   Text('Récord: ${game.highScore}',
-                      style: const TextStyle(fontSize: 12, color: Colors.amber)),
+                      style:
+                          const TextStyle(fontSize: 12, color: Colors.white70)),
                 ],
               ),
             ),
@@ -335,7 +361,8 @@ class _GamePageState extends State<GamePage>
             ),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                 child: LayoutBuilder(builder: (context, c) {
                   final s = Size(c.maxWidth, c.maxHeight);
                   if (s != game.size) {
@@ -370,7 +397,9 @@ class _GamePageState extends State<GamePage>
                                               : game.levelCompleted
                                                   ? '¡Nivel ${game.currentLevel} Superado!'
                                                   : 'Gravity Ball',
-                                      style: Theme.of(context).textTheme.headlineSmall,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .headlineSmall,
                                     ),
                                     const SizedBox(height: 8),
                                     Text(
@@ -383,21 +412,21 @@ class _GamePageState extends State<GamePage>
                                     const SizedBox(height: 8),
                                     Text(
                                       game.gameWon
-                                          ? 'Completaste los 10 niveles con ${game.score} pts.'
+                                          ? 'Completaste los 10 niveles con ${game.score} pts y ${game.starsCollectedInLevel} ★.'
                                           : game.lives == 0
-                                              ? 'Puntaje final: ${game.score}'
+                                              ? 'Puntaje final: ${game.score} | Estrellas: ${game.starsCollectedInLevel} ★'
                                               : game.hasChaser
-                                                  ? '¡CUIDADO! Un cazador te persigue. Agita el celular (giroscopio) para activar tu escudo.'
-                                                  : 'Inclina el celular, recoge núcleos verdes y evita obstáculos rojos.',
+                                                  ? '¡CUIDADO! Un cazador te persigue. Sacude tu celular para ganar un Escudo y ser mas Rapido.'
+                                                  : 'Mueve tu celular para recolectar todas las estrellas pero ten cuidado con los obstaculos.',
                                       textAlign: TextAlign.center,
                                     ),
                                     const SizedBox(height: 12),
-                                    // Selector rápido de niveles desbloqueados (1 a 10)
                                     Wrap(
                                       spacing: 6,
                                       runSpacing: 6,
                                       alignment: WrapAlignment.center,
-                                      children: List.generate(GravityGame.maxLevels, (idx) {
+                                      children: List.generate(
+                                          GravityGame.maxLevels, (idx) {
                                         final lvl = idx + 1;
                                         final isChaseLvl = lvl >= 6;
                                         return ChoiceChip(
@@ -466,6 +495,41 @@ class GamePainter extends CustomPainter {
 
   GamePainter(this.game, {this.playerImage, this.enemyImage});
 
+  void _drawStar(Canvas canvas, Offset center, double outerRadius) {
+    // Halo dorado suave
+    canvas.drawCircle(
+      center,
+      outerRadius + 4,
+      Paint()..color = Colors.amber.withValues(alpha: 0.25),
+    );
+
+    final path = Path();
+    final innerRadius = outerRadius * 0.45;
+    for (int i = 0; i < 10; i++) {
+      final r = i.isEven ? outerRadius : innerRadius;
+      final angle = -pi / 2 + (i * pi / 5);
+      final pt = Offset(
+        center.dx + cos(angle) * r,
+        center.dy + sin(angle) * r,
+      );
+      if (i == 0) {
+        path.moveTo(pt.dx, pt.dy);
+      } else {
+        path.lineTo(pt.dx, pt.dy);
+      }
+    }
+    path.close();
+
+    canvas.drawPath(path, Paint()..color = const Color(0xFFFFD700));
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = Colors.white70
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
+    );
+  }
+
   void _drawCircularAvatar(
     Canvas canvas,
     Offset center,
@@ -486,10 +550,10 @@ class GamePainter extends CustomPainter {
         image.height.toDouble(),
       );
       final dst = Rect.fromCircle(center: center, radius: radius);
-      canvas.drawImageRect(image, src, dst, Paint()..filterQuality = FilterQuality.high);
+      canvas.drawImageRect(
+          image, src, dst, Paint()..filterQuality = FilterQuality.high);
       canvas.restore();
 
-      // Borde luminoso alrededor de la foto
       canvas.drawCircle(
         center,
         radius,
@@ -510,7 +574,6 @@ class GamePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Fondo espacial oscuro
     canvas.drawColor(const Color(0xff0f172a), BlendMode.src);
 
     final grid = Paint()..color = const Color(0xff1e293b);
@@ -521,7 +584,6 @@ class GamePainter extends CustomPainter {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
     }
 
-    // Obstáculos estáticos
     for (final r in game.obstacles) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(r, const Radius.circular(6)),
@@ -529,7 +591,6 @@ class GamePainter extends CustomPainter {
       );
     }
 
-    // Obstáculos móviles
     for (final m in game.movingObstacles) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(m.rect, const Radius.circular(6)),
@@ -537,19 +598,19 @@ class GamePainter extends CustomPainter {
       );
     }
 
-    // Estela de movimiento de la bolita
     for (int i = 0; i < game.trail.length; i++) {
       final ratio = (i + 1) / game.trail.length;
       canvas.drawCircle(
         game.trail[i],
         game.radius * ratio * 0.7,
         Paint()
-          ..color = (game.isShieldActive ? Colors.cyanAccent : Colors.deepOrange)
-              .withValues(alpha: ratio * 0.25),
+          ..color =
+              (game.isShieldActive ? Colors.cyanAccent : Colors.deepOrange)
+                  .withValues(alpha: ratio * 0.25),
       );
     }
 
-    // Objetivo verde con halo
+    // Objetivo verde
     canvas.drawCircle(
       game.target,
       game.targetRadius + 4,
@@ -560,6 +621,11 @@ class GamePainter extends CustomPainter {
       game.targetRadius,
       Paint()..color = Colors.greenAccent,
     );
+
+    // Estrella dorada de bonificación
+    if (game.hasStar) {
+      _drawStar(canvas, game.star, game.starRadius);
+    }
 
     // Enemigo perseguidor (Niveles 6 a 10)
     if (game.hasChaser) {
@@ -578,7 +644,7 @@ class GamePainter extends CustomPainter {
       );
     }
 
-    // Aura de escudo activo (Giroscopio)
+    // Aura de escudo activo
     if (game.isShieldActive) {
       canvas.drawCircle(
         game.ball,
@@ -590,7 +656,7 @@ class GamePainter extends CustomPainter {
       );
     }
 
-    // Jugador (con tu imagen si está en assets/images/player.png)
+    // Jugador
     _drawCircularAvatar(
       canvas,
       game.ball,
@@ -600,12 +666,13 @@ class GamePainter extends CustomPainter {
       Colors.deepOrange,
     );
 
-    // Partículas de explosión
+    // Partículas
     for (final p in game.particles) {
       canvas.drawCircle(
         p.position,
         3.5,
-        Paint()..color = p.color.withValues(alpha: (p.life / 0.75).clamp(0.0, 1.0)),
+        Paint()
+          ..color = p.color.withValues(alpha: (p.life / 0.75).clamp(0.0, 1.0)),
       );
     }
   }
