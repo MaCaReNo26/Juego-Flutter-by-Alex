@@ -15,14 +15,24 @@ Future<void> main() async {
   runApp(const GravityApp());
 }
 
+// 1. En GravityApp -> cambia el ThemeData por este:
 class GravityApp extends StatelessWidget {
   const GravityApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
-          colorSchemeSeed: Colors.indigo,
-          brightness: Brightness.dark,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: const Color(0xFF00E5FF),
+            brightness: Brightness.dark,
+            surface: const Color(0xFF0B101B),
+          ),
+          scaffoldBackgroundColor: const Color(0xFF070B12),
+          appBarTheme: const AppBarTheme(
+            backgroundColor: Color(0xFF0B101B),
+            foregroundColor: Colors.white,
+            elevation: 0,
+          ),
           useMaterial3: true,
         ),
         home: const GamePage(),
@@ -56,6 +66,7 @@ class _GamePageState extends State<GamePage>
   int unlockedLevel = 1;
   ui.Image? playerAvatar;
   ui.Image? enemyAvatar;
+  ui.Image? backgroundImage;
 
   @override
   void initState() {
@@ -93,18 +104,19 @@ class _GamePageState extends State<GamePage>
   }
 
   Future<void> _loadAvatars() async {
-    playerAvatar = await _decodeAssetImage('assets/images/player.png');
-    enemyAvatar = await _decodeAssetImage('assets/images/enemy.png');
+    playerAvatar = await _decodeAssetImage('assets/images/player.png', size: 128);
+    enemyAvatar = await _decodeAssetImage('assets/images/enemy.png', size: 128);
+    backgroundImage = await _decodeAssetImage('assets/images/background.png');
     if (mounted) setState(() {});
   }
 
-  Future<ui.Image?> _decodeAssetImage(String path) async {
+  Future<ui.Image?> _decodeAssetImage(String path, {int? size}) async {
     try {
       final data = await rootBundle.load(path);
       final codec = await ui.instantiateImageCodec(
         data.buffer.asUint8List(),
-        targetWidth: 128,
-        targetHeight: 128,
+        targetWidth: size,
+        targetHeight: size,
       );
       final frame = await codec.getNextFrame();
       return frame.image;
@@ -378,6 +390,7 @@ class _GamePageState extends State<GamePage>
                             game,
                             playerImage: playerAvatar,
                             enemyImage: enemyAvatar,
+                            bgImage: backgroundImage,
                           ),
                         ),
                         if (!game.running)
@@ -492,15 +505,42 @@ class GamePainter extends CustomPainter {
   final GravityGame game;
   final ui.Image? playerImage;
   final ui.Image? enemyImage;
+  final ui.Image? bgImage;
 
-  GamePainter(this.game, {this.playerImage, this.enemyImage});
+  GamePainter(this.game, {this.playerImage, this.enemyImage, this.bgImage});
+
+  void _drawNeonBar(Canvas canvas, Rect rect, Color baseColor) {
+    final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(8));
+
+    // Resplandor exterior suave
+    canvas.drawRRect(
+      rrect.inflate(2.5),
+      Paint()
+        ..color = baseColor.withValues(alpha: 0.28)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+    );
+
+    // Relleno semitransparente estilo cristal espacial
+    canvas.drawRRect(
+      rrect,
+      Paint()..color = baseColor.withValues(alpha: 0.78),
+    );
+
+    // Borde neón nítido
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.65)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4,
+    );
+  }
 
   void _drawStar(Canvas canvas, Offset center, double outerRadius) {
-    // Halo dorado suave
     canvas.drawCircle(
       center,
-      outerRadius + 4,
-      Paint()..color = Colors.amber.withValues(alpha: 0.25),
+      outerRadius + 6,
+      Paint()..color = const Color(0xFFFFD166).withValues(alpha: 0.25),
     );
 
     final path = Path();
@@ -520,13 +560,13 @@ class GamePainter extends CustomPainter {
     }
     path.close();
 
-    canvas.drawPath(path, Paint()..color = const Color(0xFFFFD700));
+    canvas.drawPath(path, Paint()..color = const Color(0xFFFFD166));
     canvas.drawPath(
       path,
       Paint()
-        ..color = Colors.white70
+        ..color = Colors.white
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2,
+        ..strokeWidth = 1.3,
     );
   }
 
@@ -560,7 +600,7 @@ class GamePainter extends CustomPainter {
         Paint()
           ..color = borderColor
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5,
+          ..strokeWidth = 2.6,
       );
     } else {
       canvas.drawCircle(center, radius, Paint()..color = fallbackColor);
@@ -572,54 +612,90 @@ class GamePainter extends CustomPainter {
     }
   }
 
+  void _drawBackground(Canvas canvas, Size size) {
+    if (bgImage != null) {
+      final imgW = bgImage!.width.toDouble();
+      final imgH = bgImage!.height.toDouble();
+      final scale = max(size.width / imgW, size.height / imgH);
+      final dstW = imgW * scale;
+      final dstH = imgH * scale;
+      final dst = Rect.fromLTWH(
+        (size.width - dstW) / 2,
+        (size.height - dstH) / 2,
+        dstW,
+        dstH,
+      );
+      final src = Rect.fromLTWH(0, 0, imgW, imgH);
+      canvas.drawImageRect(
+          bgImage!, src, dst, Paint()..filterQuality = FilterQuality.medium);
+      canvas.drawRect(
+        Offset.zero & size,
+        Paint()..color = const Color(0xFF050811).withValues(alpha: 0.28),
+      );
+    } else {
+      final rect = Offset.zero & size;
+      const gradient = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xff070b14), Color(0xff0f1c38), Color(0xff18122b)],
+      );
+      canvas.drawRect(rect, Paint()..shader = gradient.createShader(rect));
+    }
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawColor(const Color(0xff0f172a), BlendMode.src);
+    _drawBackground(canvas, size);
 
-    final grid = Paint()..color = const Color(0xff1e293b);
-    for (double x = 0; x < size.width; x += 32) {
+    // Cuadrícula mucho más sutil para no tapar el planeta
+    final grid = Paint()..color = const Color(0xFF00E5FF).withValues(alpha: 0.04);
+    for (double x = 0; x < size.width; x += 36) {
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), grid);
     }
-    for (double y = 0; y < size.height; y += 32) {
+    for (double y = 0; y < size.height; y += 36) {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
     }
 
+    // Obstáculos fijos: Carmesí Neón translúcido
     for (final r in game.obstacles) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(r, const Radius.circular(6)),
-        Paint()..color = Colors.redAccent,
-      );
+      _drawNeonBar(canvas, r, const Color(0xFFFF2A5F));
     }
 
+    // Obstáculos móviles: Ámbar Solar (combina con la lava del planeta)
     for (final m in game.movingObstacles) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(m.rect, const Radius.circular(6)),
-        Paint()..color = Colors.orangeAccent,
-      );
+      _drawNeonBar(canvas, m.rect, const Color(0xFFFF9100));
     }
 
+    // Estela de movimiento
     for (int i = 0; i < game.trail.length; i++) {
       final ratio = (i + 1) / game.trail.length;
       canvas.drawCircle(
         game.trail[i],
-        game.radius * ratio * 0.7,
+        game.radius * ratio * 0.65,
         Paint()
-          ..color =
-              (game.isShieldActive ? Colors.cyanAccent : Colors.deepOrange)
-                  .withValues(alpha: ratio * 0.25),
+          ..color = (game.isShieldActive
+                  ? const Color(0xFFFFD166)
+                  : const Color(0xFF00E5FF))
+              .withValues(alpha: ratio * 0.28),
       );
     }
 
-    // Objetivo verde
+    // Objetivo: Cian Atmósfera / Esmeralda Neón
+    const targetColor = Color(0xFF00F5D4);
     canvas.drawCircle(
       game.target,
-      game.targetRadius + 4,
-      Paint()..color = Colors.greenAccent.withValues(alpha: 0.25),
+      game.targetRadius + 6,
+      Paint()..color = targetColor.withValues(alpha: 0.24),
     );
     canvas.drawCircle(
       game.target,
       game.targetRadius,
-      Paint()..color = Colors.greenAccent,
+      Paint()..color = targetColor,
+    );
+    canvas.drawCircle(
+      game.target,
+      game.targetRadius * 0.45,
+      Paint()..color = Colors.white.withValues(alpha: 0.8),
     );
 
     // Estrella dorada de bonificación
@@ -629,18 +705,19 @@ class GamePainter extends CustomPainter {
 
     // Enemigo perseguidor (Niveles 6 a 10)
     if (game.hasChaser) {
+      const chaserColor = Color(0xFFFF2A5F);
       canvas.drawCircle(
         game.chaser,
-        game.chaserRadius + 5,
-        Paint()..color = Colors.purpleAccent.withValues(alpha: 0.3),
+        game.chaserRadius + 6,
+        Paint()..color = chaserColor.withValues(alpha: 0.32),
       );
       _drawCircularAvatar(
         canvas,
         game.chaser,
         game.chaserRadius,
         enemyImage,
-        Colors.purpleAccent,
-        Colors.purple,
+        chaserColor,
+        chaserColor,
       );
     }
 
@@ -650,20 +727,20 @@ class GamePainter extends CustomPainter {
         game.ball,
         game.radius + 7,
         Paint()
-          ..color = Colors.cyanAccent.withValues(alpha: 0.45)
+          ..color = const Color(0xFFFFD166).withValues(alpha: 0.65)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3,
       );
     }
 
-    // Jugador
+    // Jugador con borde Cian Eléctrico (o Dorado si tiene escudo)
     _drawCircularAvatar(
       canvas,
       game.ball,
       game.radius,
       playerImage,
-      game.isShieldActive ? Colors.cyanAccent : Colors.amber,
-      Colors.deepOrange,
+      game.isShieldActive ? const Color(0xFFFFD166) : const Color(0xFF00E5FF),
+      const Color(0xFF00E5FF),
     );
 
     // Partículas

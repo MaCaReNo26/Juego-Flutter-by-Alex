@@ -57,7 +57,7 @@ class GravityGame {
   bool hasChaser = false;
   double chaserSpeed = 0;
 
-  // Escudo / Turbo activado por Giroscopio
+  // Escudo / Turbo activado por Giroscopio + Protección al aparecer
   double shieldTimer = 0.0;
   double shieldCooldown = 0.0;
   bool get isShieldActive => shieldTimer > 0;
@@ -94,9 +94,9 @@ class GravityGame {
           title: 'Nivel 1 · Órbita Inicial',
           targetGoal: 3,
           staticObstacles: [
-            Rect.fromLTRB(w * .12, h * .30, w * .45, h * .35),
-            Rect.fromLTRB(w * .55, h * .60, w * .88, h * .65),
-            Rect.fromLTRB(w * .20, h * .78, w * .60, h * .83),
+            Rect.fromLTRB(w * .12, h * .28, w * .45, h * .33),
+            Rect.fromLTRB(w * .55, h * .65, w * .88, h * .70),
+            Rect.fromLTRB(w * .20, h * .82, w * .60, h * .87),
           ],
         );
       case 2:
@@ -105,10 +105,10 @@ class GravityGame {
           title: 'Nivel 2 · Pasillo Estrecho',
           targetGoal: 4,
           staticObstacles: [
-            Rect.fromLTRB(w * .10, h * .22, w * .72, h * .26),
-            Rect.fromLTRB(w * .28, h * .45, w * .90, h * .49),
-            Rect.fromLTRB(w * .10, h * .68, w * .72, h * .72),
-            Rect.fromLTRB(w * .28, h * .86, w * .90, h * .90),
+            Rect.fromLTRB(w * .10, h * .20, w * .72, h * .24),
+            Rect.fromLTRB(w * .28, h * .37, w * .90, h * .41),
+            Rect.fromLTRB(w * .10, h * .64, w * .72, h * .68),
+            Rect.fromLTRB(w * .28, h * .84, w * .90, h * .88),
           ],
         );
       case 3:
@@ -117,11 +117,12 @@ class GravityGame {
           title: 'Nivel 3 · Barreras Móviles',
           targetGoal: 4,
           staticObstacles: [
-            Rect.fromLTRB(w * .35, h * .48, w * .65, h * .52),
+            Rect.fromLTRB(w * .15, h * .20, w * .42, h * .24),
+            Rect.fromLTRB(w * .58, h * .76, w * .85, h * .80),
           ],
           movingObstacles: [
-            MovingObstacle(Rect.fromLTWH(w * .10, h * .25, w * .28, 16), const Offset(110, 0)),
-            MovingObstacle(Rect.fromLTWH(w * .60, h * .72, w * .28, 16), const Offset(-110, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .10, h * .34, w * .28, 16), const Offset(110, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .60, h * .64, w * .28, 16), const Offset(-110, 0)),
           ],
         );
       case 4:
@@ -130,11 +131,11 @@ class GravityGame {
           title: 'Nivel 4 · Cruz Dinámica',
           targetGoal: 5,
           staticObstacles: [
-            Rect.fromLTRB(w * .15, h * .20, w * .22, h * .42),
-            Rect.fromLTRB(w * .78, h * .58, w * .85, h * .80),
+            Rect.fromLTRB(w * .15, h * .18, w * .22, h * .38),
+            Rect.fromLTRB(w * .78, h * .62, w * .85, h * .82),
           ],
           movingObstacles: [
-            MovingObstacle(Rect.fromLTWH(w * .20, h * .35, w * .25, 16), const Offset(140, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .20, h * .34, w * .25, 16), const Offset(140, 0)),
             MovingObstacle(Rect.fromLTWH(w * .50, h * .65, w * .25, 16), const Offset(-140, 0)),
           ],
         );
@@ -150,8 +151,8 @@ class GravityGame {
             Rect.fromLTRB(w * .58, h * .78, w * .90, h * .82),
           ],
           movingObstacles: [
-            MovingObstacle(Rect.fromLTWH(w * .30, h * .36, w * .30, 16), const Offset(160, 0)),
-            MovingObstacle(Rect.fromLTWH(w * .40, h * .62, w * .30, 16), const Offset(-160, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .30, h * .34, w * .30, 16), const Offset(160, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .40, h * .64, w * .30, 16), const Offset(-160, 0)),
           ],
         );
       case 6:
@@ -162,11 +163,12 @@ class GravityGame {
           hasChaser: true,
           chaserSpeed: 68,
           staticObstacles: [
-            Rect.fromLTRB(w * .20, h * .30, w * .80, h * .34),
-            Rect.fromLTRB(w * .20, h * .66, w * .80, h * .70),
+            Rect.fromLTRB(w * .20, h * .28, w * .80, h * .32),
+            Rect.fromLTRB(w * .20, h * .68, w * .80, h * .72),
           ],
         );
       case 7:
+        // Corregido: sin plataforma móvil en el centro (movida a h * 0.36 y h * 0.62)
         return LevelDefinition(
           level: 7,
           title: 'Nivel 7 · Cazador Ágil',
@@ -174,12 +176,13 @@ class GravityGame {
           hasChaser: true,
           chaserSpeed: 84,
           staticObstacles: [
-            Rect.fromLTRB(w * .15, h * .25, w * .40, h * .29),
-            Rect.fromLTRB(w * .60, h * .25, w * .85, h * .29),
-            Rect.fromLTRB(w * .35, h * .72, w * .65, h * .76),
+            Rect.fromLTRB(w * .12, h * .22, w * .38, h * .26),
+            Rect.fromLTRB(w * .62, h * .22, w * .88, h * .26),
+            Rect.fromLTRB(w * .32, h * .76, w * .68, h * .80),
           ],
           movingObstacles: [
-            MovingObstacle(Rect.fromLTWH(w * .25, h * .48, w * .26, 16), const Offset(130, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .15, h * .36, w * .26, 16), const Offset(130, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .58, h * .62, w * .26, 16), const Offset(-130, 0)),
           ],
         );
       case 8:
@@ -190,15 +193,16 @@ class GravityGame {
           hasChaser: true,
           chaserSpeed: 98,
           staticObstacles: [
-            Rect.fromLTRB(w * .22, h * .22, w * .27, h * .44),
-            Rect.fromLTRB(w * .73, h * .56, w * .78, h * .78),
+            Rect.fromLTRB(w * .22, h * .18, w * .27, h * .38),
+            Rect.fromLTRB(w * .73, h * .62, w * .78, h * .82),
           ],
           movingObstacles: [
-            MovingObstacle(Rect.fromLTWH(w * .15, h * .35, w * .25, 16), const Offset(150, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .15, h * .34, w * .25, 16), const Offset(150, 0)),
             MovingObstacle(Rect.fromLTWH(w * .55, h * .65, w * .25, 16), const Offset(-150, 0)),
           ],
         );
       case 9:
+        // Corregido: sin plataforma móvil en el centro (movida a h * 0.35 y h * 0.63)
         return LevelDefinition(
           level: 9,
           title: 'Nivel 9 · Asedio Total',
@@ -212,10 +216,12 @@ class GravityGame {
             Rect.fromLTRB(w * .58, h * .76, w * .88, h * .80),
           ],
           movingObstacles: [
-            MovingObstacle(Rect.fromLTWH(w * .30, h * .48, w * .30, 16), const Offset(175, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .18, h * .35, w * .28, 16), const Offset(170, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .54, h * .63, w * .28, 16), const Offset(-170, 0)),
           ],
         );
       default:
+        // Nivel 10 también con carriles arriba y abajo del centro
         return LevelDefinition(
           level: 10,
           title: 'Nivel 10 · Duelo Final',
@@ -223,12 +229,12 @@ class GravityGame {
           hasChaser: true,
           chaserSpeed: 128,
           staticObstacles: [
-            Rect.fromLTRB(w * .18, h * .28, w * .45, h * .32),
-            Rect.fromLTRB(w * .55, h * .68, w * .82, h * .72),
+            Rect.fromLTRB(w * .18, h * .22, w * .45, h * .26),
+            Rect.fromLTRB(w * .55, h * .74, w * .82, h * .78),
           ],
           movingObstacles: [
-            MovingObstacle(Rect.fromLTWH(w * .10, h * .48, w * .25, 16), const Offset(190, 0)),
-            MovingObstacle(Rect.fromLTWH(w * .65, h * .48, w * .25, 16), const Offset(-190, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .10, h * .36, w * .25, 16), const Offset(190, 0)),
+            MovingObstacle(Rect.fromLTWH(w * .65, h * .62, w * .25, 16), const Offset(-190, 0)),
           ],
         );
     }
@@ -249,7 +255,8 @@ class GravityGame {
     running = false;
     levelCompleted = false;
     gameWon = false;
-    shieldTimer = 0.0;
+    // Pequeño escudo de cortesía de 1.0s al iniciar/reaparecer para evitar choques instantáneos
+    shieldTimer = 1.0;
     shieldCooldown = 0.0;
     trail.clear();
     particles.clear();
@@ -342,8 +349,7 @@ class GravityGame {
       final top = 16 + random.nextDouble() * max(1, size.height - obsH - 32);
       final candidate = Rect.fromLTWH(left, top, obsW, obsH);
 
-      // Asegurar que no nazca encima del jugador ni del objetivo
-      if (!hits(ball, radius + 36, candidate) && !hits(target, targetRadius + 12, candidate)) {
+      if (!hits(ball, radius + 48, candidate) && !hits(target, targetRadius + 14, candidate)) {
         final speed = (120 + random.nextDouble() * 65) * (random.nextBool() ? 1 : -1);
         final vel = isHorizontal ? Offset(speed, 0) : Offset(0, speed);
         movingObstacles.add(MovingObstacle(candidate, vel));
@@ -371,6 +377,7 @@ class GravityGame {
     _spawnParticles(ball, const Color(0xFFFF1744), 22);
     ball = Offset(size.width / 2, size.height / 2);
     velocity = Offset.zero;
+    shieldTimer = 1.2; // 1.2s de invulnerabilidad al reaparecer en el centro
     trail.clear();
     if (hasChaser) {
       chaser = Offset(size.width - 32, 32);
@@ -458,14 +465,13 @@ class GravityGame {
       }
     }
 
-    // Recolección de Estrella Dorada (Máx 3 por nivel: +100 pts, pero acelera al cazador y crea un obstáculo móvil)
+    // Recolección de Estrella Dorada (Máx 3 por nivel: +100 pts, acelera al cazador y crea un obstáculo móvil)
     if (hasStar && (ball - star).distance <= radius + starRadius) {
       starsCollectedInLevel++;
       totalStarsCollected++;
       score += 100;
       if (score > highScore) highScore = score;
 
-      // Penalización de dificultad: el cazador gana velocidad y aparece un nuevo obstáculo móvil
       if (hasChaser) {
         chaserSpeed += 20.0;
       }
